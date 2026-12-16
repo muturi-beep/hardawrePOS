@@ -1,0 +1,6 @@
+@tailwind base;@tailwind components;@tailwind utilities;
+body{@apply bg-paper text-ink antialiased}
+:focus-visible{outline:2px solid #f5a30b;outline-offset:2px}
+.btn{@apply inline-flex items-center justify-center gap-2 rounded-md px-4 py-2.5 font-semibold transition active:scale-[.98]}
+.kbd{@apply rounded border border-slate-300 bg-white px-1.5 text-xs font-semibold text-slate-500}
+@media print{body *{visibility:hidden}.print-area,.print-area *{visibility:visible}.print-area{position:fixed;inset:0;background:#fff;padding:24px}.no-print{display:none!important}}

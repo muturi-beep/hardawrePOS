@@ -1,0 +1,158 @@
+"use client";
+import { useEffect, useMemo, useState } from "react";
+import { api } from "@/lib/api";
+import { useBranch } from "@/components/BranchProvider";
+import { useAuth } from "@/components/AuthProvider";
+import { kes } from "@/lib/mock";
+
+type SaleItem = {
+  productId: string; sku: string; name: string;
+  uom: string; unitPrice: number; qty: number; disc: number; lineTotal: number;
+};
+type Sale = {
+  _id: string;
+  branchId: string;
+  cashierId: string;
+  cashierName: string;
+  items: SaleItem[];
+  total: number;
+  payments: { cash?: number; mobile?: number; card?: number; credit?: number };
+  paid: number;
+  change: number;
+  customerName?: string;
+  createdAt: string;
+};
+
+export default function Sales() {
+  const { branch, branches } = useBranch();
+  const { user } = useAuth();
+  const isOwner = user?.role === "owner_manager";
+
+  const [sales, setSales] = useState<Sale[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState("");
+  const [range, setRange] = useState<"today" | "all">("today");
+  const [onlyMine, setOnlyMine] = useState(false);
+
+  useEffect(() => {
+    setLoading(true);
+    setErr("");
+    const qs = new URLSearchParams();
+    if (branch !== "all") qs.set("branchId", branch);
+    if (range === "today") {
+      const start = new Date();
+      start.setHours(0, 0, 0, 0);
+      qs.set("from", start.toISOString());
+    }
+    api<Sale[]>(`/sales?${qs}`)
+      .then((s) => setSales(Array.isArray(s) ? s : []))
+      .catch((e) => setErr(e.message))
+      .finally(() => setLoading(false));
+  }, [branch, range]);
+
+  const filtered = useMemo(() => {
+    if (!onlyMine || !user) return sales;
+    return sales.filter((s) => s.cashierId === user.id);
+  }, [sales, onlyMine, user]);
+
+  const totals = useMemo(() => ({
+    revenue: filtered.reduce((s, x) => s + x.total, 0),
+    count: filtered.length,
+  }), [filtered]);
+
+  const branchName = (id: string) => branches.find((b) => b._id === id)?.name ?? "—";
+  const itemSummary = (s: Sale) => s.items.map((it) => `${it.qty}× ${it.name}`).join(", ");
+  const payBreakdown = (s: Sale) => {
+    const parts: string[] = [];
+    const p = s.payments || {};
+    if (p.cash) parts.push(`Cash ${kes(p.cash)}`);
+    if (p.mobile) parts.push(`Mobile ${kes(p.mobile)}`);
+    if (p.card) parts.push(`Card ${kes(p.card)}`);
+    if (p.credit) parts.push(`Credit ${kes(p.credit)}`);
+    return parts.join(" · ") || "—";
+  };
+
+  return <div className="mx-auto max-w-6xl space-y-5">
+    <div>
+      <h1 className="font-display text-4xl font-bold">Sales</h1>
+      <p className="text-slate-500">
+        {isOwner ? "Every completed sale, from every register." : "Every sale on your branch."}
+      </p>
+    </div>
+
+    <div className="flex flex-wrap items-center gap-3">
+      <div className="inline-flex overflow-hidden rounded-md border border-slate-300 bg-white">
+        {(["today", "all"] as const).map((r) =>
+          <button key={r} onClick={() => setRange(r)}
+            className={`px-4 py-2 text-sm font-semibold transition ${range === r ? "bg-ink text-white" : "hover:bg-slate-50"}`}>
+            {r === "today" ? "Today" : "All time"}
+          </button>)}
+      </div>
+      {!isOwner && (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={onlyMine} onChange={(e) => setOnlyMine(e.target.checked)} />
+          Only my sales
+        </label>
+      )}
+      <div className="ml-auto flex items-center gap-4 text-sm text-slate-500">
+        <span><b className="text-ink">{totals.count}</b> {totals.count === 1 ? "sale" : "sales"}</span>
+        <span><b className="text-ink">{kes(totals.revenue)}</b> total</span>
+      </div>
+    </div>
+
+    {err && <p className="rounded-md bg-red-50 px-4 py-2 font-medium text-red-700">{err}</p>}
+
+    {loading ? (
+      <div className="rounded-lg bg-white p-10 text-center text-slate-500">Loading…</div>
+    ) : filtered.length === 0 ? (
+      <div className="rounded-lg bg-white p-10 text-center text-slate-500">
+        {sales.length === 0
+          ? (range === "today"
+            ? "No sales yet today. Complete a sale in POS to see it here."
+            : "No sales yet.")
+          : "No sales match this filter."}
+      </div>
+    ) : (
+      <div className="overflow-x-auto rounded-lg bg-white">
+        <table className="w-full text-left">
+          <thead className="bg-slate-50 text-sm text-slate-500">
+            <tr>
+              <th className="p-4">When</th>
+              <th>Ref</th>
+              <th>Cashier</th>
+              <th>Items</th>
+              <th className="text-right">Total</th>
+              <th>Payment</th>
+              {isOwner && branch === "all" && <th>Branch</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {filtered.map((s) => (
+              <tr key={s._id} className="border-t border-slate-100 align-top">
+                <td className="whitespace-nowrap p-4 text-sm text-slate-600">
+                  {new Date(s.createdAt).toLocaleString()}
+                </td>
+                <td className="font-mono text-xs">{s._id.slice(-6).toUpperCase()}</td>
+                <td>
+                  <div className="font-medium">{s.cashierName}</div>
+                  {user && s.cashierId === user.id && (
+                    <span className="mt-0.5 inline-block rounded bg-emerald/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-dark">
+                      You
+                    </span>
+                  )}
+                  {s.customerName && <div className="text-xs text-slate-500">{s.customerName}</div>}
+                </td>
+                <td className="max-w-xs text-sm text-slate-600">
+                  <div className="line-clamp-2" title={itemSummary(s)}>{itemSummary(s)}</div>
+                </td>
+                <td className="text-right font-display text-xl font-bold">{kes(s.total)}</td>
+                <td className="text-xs text-slate-600">{payBreakdown(s)}</td>
+                {isOwner && branch === "all" && <td className="text-sm">{branchName(s.branchId)}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </div>;
+}
