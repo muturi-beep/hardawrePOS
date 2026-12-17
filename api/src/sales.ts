@@ -3,10 +3,14 @@ import {
   Injectable, Module, Post, Query, UseGuards,
 } from "@nestjs/common";
 import { InjectModel, MongooseModule } from "@nestjs/mongoose";
-import { Model } from "mongoose";
+import { Model, Types } from "mongoose";
 import { AuthGuard, JwtUser, Me, Role } from "./common";
 import { CreateSaleDto } from "./dto";
-import { Branch, BranchSchema, Product, ProductSchema, Sale, SaleSchema, User, UserSchema } from "./schemas";
+import {
+  Branch, BranchSchema, Customer, CustomerSchema,
+  CustomerTransaction, CustomerTransactionSchema,
+  Product, ProductSchema, Sale, SaleSchema, User, UserSchema,
+} from "./schemas";
 
 @Injectable()
 export class SalesService {
@@ -15,6 +19,8 @@ export class SalesService {
     @InjectModel(Product.name) private products: Model<Product>,
     @InjectModel(Branch.name) private branches: Model<Branch>,
     @InjectModel(User.name) private users: Model<User>,
+    @InjectModel(Customer.name) private customers: Model<Customer>,
+    @InjectModel(CustomerTransaction.name) private customerTxns: Model<CustomerTransaction>,
   ) {}
 
   async create(tenantId: string, me: JwtUser, d: CreateSaleDto) {
@@ -30,7 +36,7 @@ export class SalesService {
     const productMap = new Map(products.map((p) => [String(p._id), p]));
 
     const saleItems: any[] = [];
-    const needed = new Map<string, number>(); // productId -> total qty to deduct
+    const needed = new Map<string, number>();
     let total = 0;
 
     for (const it of d.items) {
@@ -68,7 +74,37 @@ export class SalesService {
       throw new BadRequestException(`Payment short: paid ${paid}, need ${total}.`);
     const change = Number(Math.max(0, paid - total).toFixed(2));
 
-    // 4. Availability check across all lines
+    // 3.5. Customer + credit validation
+    let customerName = d.customerName?.trim() || undefined;
+    let customerDoc: any = null;
+    if (d.customerId) {
+      customerDoc = await this.customers.findOne({ _id: d.customerId, tenantId });
+      if (!customerDoc) throw new BadRequestException("Customer not found.");
+      customerName = customerDoc.name;
+    }
+    if (payments.credit > 0) {
+      if (!customerDoc)
+        throw new BadRequestException("Credit sales need a customer account.");
+        const balAgg = await this.customerTxns.aggregate([
+        { $match: { tenantId, customerId: String(customerDoc._id) } },
+        { $group: {
+          _id: null,
+          charges: { $sum: { $cond: [{ $eq: ["$type", "charge"] }, "$amount", 0] } },
+          payments: { $sum: { $cond: [{ $eq: ["$type", "payment"] }, "$amount", 0] } },
+        } },
+      ]);
+      const currentBalance = balAgg[0] ? balAgg[0].charges - balAgg[0].payments : 0;
+      const newBalance = currentBalance + payments.credit;
+      const limit = customerDoc.creditLimit ?? 0;
+      if (newBalance > limit) {
+        const available = Math.max(0, limit - currentBalance);
+        throw new BadRequestException(
+          `Credit limit exceeded. Limit: ${limit}, current balance: ${currentBalance}, available: ${available}.`,
+        );
+      }
+    }
+
+    // 4. Availability check
     for (const [pid, qty] of needed) {
       const p = productMap.get(pid)!;
       const avail = p.stockByBranch?.get(d.branchId) ?? 0;
@@ -88,8 +124,7 @@ export class SalesService {
       if (!res) throw new BadRequestException("Stock changed during sale — please retry.");
     }
 
-        // 6. Cashier name snapshot — use findById (me.sub is our own user), with a
-    //    non-empty fallback so a missing name can never fail schema validation.
+    // 6. Cashier name snapshot
     const cashier = await this.users.findById(me.sub).select("name").lean();
     const cashierName = String((cashier as any)?.name || "").trim() || "Cashier";
 
@@ -104,13 +139,27 @@ export class SalesService {
       payments,
       paid,
       change,
-      customerName: d.customerName?.trim() || undefined,
+      customerName,
+      customerId: customerDoc?._id,
     });
+
+        // 8. Charge customer if credit was used
+    if (payments.credit > 0 && customerDoc) {
+      await this.customerTxns.create({
+        tenantId,
+        customerId: d.customerId,
+        type: "charge",
+        amount: payments.credit,
+        saleId: sale._id,
+        ref: String(sale._id).slice(-6).toUpperCase(),
+        recordedBy: me.sub,
+      });
+    }
 
     return sale;
   }
 
-    async list(tenantId: string, me: JwtUser, opts: { branchId?: string; from?: string; to?: string } = {}) {
+  async list(tenantId: string, me: JwtUser, opts: { branchId?: string; from?: string; to?: string } = {}) {
     const filter: any = { tenantId };
     if (opts.branchId) filter.branchId = opts.branchId;
     if (opts.from || opts.to) {
@@ -143,15 +192,12 @@ export class SalesService {
       else if (!me.branchIds.includes(filter.branchId))
         throw new ForbiddenException("Not your branch.");
     }
-
     const rows = await this.sales.aggregate([
       { $match: filter },
       { $group: { _id: "$branchId", revenue: { $sum: "$total" }, salesCount: { $sum: 1 } } },
     ]);
-
     const revenue = rows.reduce((s, r) => s + r.revenue, 0);
     const salesCount = rows.reduce((s, r) => s + r.salesCount, 0);
-
     return {
       revenue: Number(revenue.toFixed(2)),
       salesCount,
@@ -169,7 +215,7 @@ export class SalesService {
 export class SalesController {
   constructor(private s: SalesService) {}
 
-    @Get()
+  @Get()
   list(
     @Me() me: JwtUser,
     @Query("branchId") branchId?: string,
@@ -202,6 +248,8 @@ export class SalesController {
       { name: Product.name, schema: ProductSchema },
       { name: Branch.name, schema: BranchSchema },
       { name: User.name, schema: UserSchema },
+      { name: Customer.name, schema: CustomerSchema },
+      { name: CustomerTransaction.name, schema: CustomerTransactionSchema },
     ]),
   ],
   controllers: [SalesController],

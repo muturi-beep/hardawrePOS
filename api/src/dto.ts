@@ -109,4 +109,28 @@ export class CreateSaleDto {
   @IsArray() @ArrayMinSize(1) @ValidateNested({ each: true }) @Type(() => SaleItemDto) items: SaleItemDto[];
   @ValidateNested() @Type(() => SalePaymentsDto) payments: SalePaymentsDto;
   @IsOptional() @IsString() @MaxLength(120) customerName?: string;
+  @IsOptional() @IsMongoId() customerId?: string;
+}
+
+// ===== Customers =====
+export class CreateCustomerDto {
+  @IsString() @IsNotEmpty() @MaxLength(120) name: string;
+  @IsOptional() @IsString() @MaxLength(120) contactPerson?: string;
+  @IsOptional() @IsString() @MaxLength(30) phone?: string;
+  @IsOptional() @IsEmail() email?: string;
+  @IsOptional() @IsNumber() @Min(0) creditLimit?: number;
+}
+
+export class UpdateCustomerDto {
+  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(120) name?: string;
+  @IsOptional() @IsString() @MaxLength(120) contactPerson?: string;
+  @IsOptional() @IsString() @MaxLength(30) phone?: string;
+  @IsOptional() @IsEmail() email?: string;
+  @IsOptional() @IsNumber() @Min(0) creditLimit?: number;
+  @IsOptional() @IsBoolean() active?: boolean;
+}
+
+export class CreateCustomerPaymentDto {
+  @IsNumber() @Min(0.01) amount: number;
+  @IsOptional() @IsString() @MaxLength(200) note?: string;
 }

@@ -183,7 +183,67 @@ export class Sale {
 
   @Prop()
   customerName?: string;
+
+  @Prop({ type: Types.ObjectId })
+  customerId?: Types.ObjectId;
 }
 
 export const SaleSchema = SchemaFactory.createForClass(Sale);
 SaleSchema.index({ tenantId: 1, branchId: 1, createdAt: -1 });
+
+// ===== Customers =====
+
+@Schema({ timestamps: true })
+export class Customer {
+  @Prop({ type: Types.ObjectId, required: true, index: true })
+  tenantId: Types.ObjectId;
+
+  @Prop({ required: true, trim: true })
+  name: string;
+
+  @Prop()
+  contactPerson?: string;
+
+  @Prop()
+  phone?: string;
+
+  @Prop()
+  email?: string;
+
+  @Prop({ default: 0, min: 0 })
+  creditLimit: number;
+
+  @Prop({ default: true })
+  active: boolean;
+}
+export const CustomerSchema = SchemaFactory.createForClass(Customer);
+CustomerSchema.index({ tenantId: 1, name: 1 });
+
+@Schema({ timestamps: true })
+export class CustomerTransaction {
+  @Prop({ type: Types.ObjectId, required: true, index: true })
+  tenantId: Types.ObjectId;
+
+  @Prop({ type: Types.ObjectId, required: true, index: true })
+  customerId: Types.ObjectId;
+
+  @Prop({ required: true, enum: ["charge", "payment"] })
+  type: string;
+
+  @Prop({ required: true, min: 0 })
+  amount: number;
+
+  @Prop()
+  ref?: string;
+
+  @Prop()
+  note?: string;
+
+  @Prop({ type: Types.ObjectId })
+  saleId?: Types.ObjectId;
+
+  @Prop({ type: Types.ObjectId, required: true })
+  recordedBy: Types.ObjectId;
+}
+export const CustomerTransactionSchema = SchemaFactory.createForClass(CustomerTransaction);
+CustomerTransactionSchema.index({ tenantId: 1, customerId: 1, createdAt: -1 });

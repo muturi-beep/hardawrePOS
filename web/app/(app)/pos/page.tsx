@@ -8,6 +8,15 @@ import { useProducts } from "@/components/ProductsProvider";
 import { useBranch } from "@/components/BranchProvider";
 
 type Line = { p: Product; uom: number; qty: number; disc: number };
+type Customer = {
+  _id: string;
+  name: string;
+  phone?: string;
+  creditLimit: number;
+  balance: number;
+  availableCredit: number;
+  active?: boolean;
+};
 
 export default function POS() {
   const { products, reload: reloadProducts } = useProducts();
@@ -21,10 +30,23 @@ export default function POS() {
   const [paying, setPaying] = useState(false);
   const [pay, setPay] = useState({ cash: 0, mobile: 0, card: 0, credit: 0 });
   const [msg, setMsg] = useState("");
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [customerId, setCustomerId] = useState("");
+
   const search = useRef<HTMLInputElement>(null);
-  const customer = useRef<HTMLInputElement>(null);
+  const customer = useRef<HTMLSelectElement>(null);
 
   const canSell = branch !== "all" && branches.length > 0;
+
+  // Load customers on mount + refresh after sales
+  const loadCustomers = () => {
+    api<Customer[]>("/customers")
+      .then((c) => setCustomers(Array.isArray(c) ? c.filter((x) => x.active !== false) : []))
+      .catch(() => setCustomers([]));
+  };
+  useEffect(() => { loadCustomers(); }, []);
+
+  const customerRecord = customerId ? customers.find((c) => c._id === customerId) : null;
 
   const stockOf = (p: Product) => branch === "all"
     ? Object.values(p.stockByBranch).reduce((s, n) => s + n, 0)
@@ -41,6 +63,10 @@ export default function POS() {
   const paid = pay.cash + pay.mobile + pay.card + pay.credit;
   const balance = total - paid;
 
+  const creditBlocked = pay.credit > 0 && !customerId;
+  const creditExceeded = pay.credit > 0 && customerRecord !== null && pay.credit > customerRecord.availableCredit;
+  const canConfirm = balance <= 0 && canSell && !creditBlocked && !creditExceeded;
+
   const add = (p: Product) => setCart((c) =>
     c.some((l) => l.p._id === p._id)
       ? c.map((l) => l.p._id === p._id ? { ...l, qty: l.qty + 1 } : l)
@@ -55,8 +81,7 @@ export default function POS() {
   };
 
   const complete = async () => {
-    if (!canSell) return;
-    if (balance > 0) return;
+    if (!canSell || balance > 0 || creditBlocked || creditExceeded) return;
     setPaying(false);
     try {
       await api("/sales", {
@@ -70,13 +95,14 @@ export default function POS() {
             disc: l.disc,
           })),
           payments: { cash: pay.cash, mobile: pay.mobile, card: pay.card, credit: pay.credit },
-          customerName: customer.current?.value?.trim() || undefined,
+          customerId: customerId || undefined,
         },
       });
       await reloadProducts();
+      loadCustomers();               // balances may have changed
       setCart([]);
       setPay({ cash: 0, mobile: 0, card: 0, credit: 0 });
-      if (customer.current) customer.current.value = "";
+      setCustomerId("");
       setMsg("Sale completed");
       setTimeout(() => setMsg(""), 2500);
     } catch (e: any) {
@@ -154,12 +180,32 @@ export default function POS() {
             {m === "quick" ? "Quick counter" : "Contractor / quote"}
           </button>)}
       </div>
-      <div className="relative m-3 mb-0">
-        <User size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-        <input ref={customer}
-          placeholder={mode === "quick" ? "Walk-in customer (F4 to look up)" : "Find contractor account (F4)"}
-          className="h-10 w-full rounded-md border border-slate-300 pl-9 pr-10" />
-        <span className="kbd absolute right-3 top-1/2 -translate-y-1/2">F4</span>
+
+      {/* Customer picker */}
+      <div className="m-3 mb-0">
+        <div className="mb-1 flex items-center justify-between">
+          <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Customer
+          </label>
+          <span className="kbd">F4</span>
+        </div>
+        <div className="relative">
+          <User size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <select ref={customer} value={customerId} onChange={(e) => setCustomerId(e.target.value)}
+            className="h-10 w-full rounded-md border border-slate-300 pl-9 pr-3">
+            <option value="">Walk-in customer (no account)</option>
+            {customers.map((c) => (
+              <option key={c._id} value={c._id}>
+                {c.name} · bal {kes(c.balance)} / {kes(c.creditLimit)}
+              </option>
+            ))}
+          </select>
+        </div>
+        {customerRecord && (
+          <p className="mt-1 text-xs text-slate-500">
+            Balance {kes(customerRecord.balance)} · Available {kes(customerRecord.availableCredit)}
+          </p>
+        )}
       </div>
 
       <div className="flex-1 space-y-2 overflow-y-auto p-3">
@@ -227,6 +273,11 @@ export default function POS() {
           <h2 className="font-display text-3xl font-bold">Payment</h2>
           <button aria-label="Close" onClick={() => setPaying(false)}><X /></button>
         </div>
+        {customerRecord && (
+          <p className="mt-1 text-sm text-slate-500">
+            For <b>{customerRecord.name}</b> · available credit {kes(customerRecord.availableCredit)}
+          </p>
+        )}
         <div className="my-2 font-display text-4xl font-bold text-emerald-dark">{kes(total)}</div>
         {([["cash", "Cash"], ["mobile", "Mobile money"], ["card", "Card"], ["credit", "Credit account"]] as const)
           .map(([k, l]) =>
@@ -238,7 +289,17 @@ export default function POS() {
         <p className={`mt-4 font-semibold ${balance > 0 ? "text-amber-dark" : "text-emerald-dark"}`}>
           {balance > 0 ? `Remaining ${kes(balance)}` : balance < 0 ? `Change ${kes(-balance)}` : "Fully paid"}
         </p>
-        <button disabled={balance > 0 || !canSell} onClick={complete}
+        {creditBlocked && (
+          <p className="mt-2 rounded bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+            Credit requires a customer account. Close this, pick a customer above, then re-open.
+          </p>
+        )}
+        {creditExceeded && customerRecord && (
+          <p className="mt-2 rounded bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+            Credit of {kes(pay.credit)} exceeds available ({kes(customerRecord.availableCredit)}).
+          </p>
+        )}
+        <button disabled={!canConfirm} onClick={complete}
           className="btn mt-3 w-full bg-emerald py-3 text-lg text-white disabled:opacity-40">
           Confirm payment
         </button>
