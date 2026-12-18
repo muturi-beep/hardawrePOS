@@ -12,12 +12,12 @@ const nav = [
   ["Dashboard", "/dashboard", LayoutDashboard],
   ["POS Terminal", "/pos", ShoppingCart],
   ["Sales", "/sales", Receipt],
+  ["Reports", "/reports", FileText],
   ["Inventory", "/inventory", Boxes],
   ["Stock Transfers", "/transfers", ArrowLeftRight],
   ["Contractors & Credit", "/customers", Users],
   ["Deliveries / Gate Pass", "/deliveries", Truck],
   ["Damage & Yard Loss", "/losses", PackageX],
-  ["Reports", "/reports", FileText],
   ["Branches & Staff", "/settings", Settings],
 ] as const;
 

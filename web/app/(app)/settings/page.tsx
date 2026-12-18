@@ -11,10 +11,11 @@ import type { Product } from "@/lib/products";
 
 type Staff = { _id: string; name: string; email: string; role: Role; branchIds: string[]; active: boolean };
 const pages: [string, string][] = [
-  ["/dashboard", "Dashboard"], ["/pos", "POS Terminal"], ["/inventory", "Inventory"],
+  ["/dashboard", "Dashboard"], ["/pos", "POS Terminal"], ["/sales", "Sales"],
+  ["/reports", "Reports"], ["/inventory", "Inventory"],
   ["/transfers", "Stock Transfers"], ["/customers", "Contractors & Credit"],
   ["/deliveries", "Deliveries / Gate Pass"], ["/losses", "Damage & Yard Loss"],
-  ["/reports", "Reports"], ["/settings", "Branches & Staff"],
+  ["/settings", "Branches & Staff"],
 ];
 const inp = "h-11 w-full rounded-md border border-slate-300 px-3";
 const roles: Role[] = ["owner_manager", "cashier", "stock_manager"];
