@@ -247,3 +247,44 @@ export class CustomerTransaction {
 }
 export const CustomerTransactionSchema = SchemaFactory.createForClass(CustomerTransaction);
 CustomerTransactionSchema.index({ tenantId: 1, customerId: 1, createdAt: -1 });
+
+// ===== Deliveries =====
+
+@Schema({ _id: false })
+class DeliveryItem {
+  @Prop({ type: Types.ObjectId, required: true })
+  productId: Types.ObjectId;
+
+  @Prop({ required: true, min: 0 })
+  qty: number;
+}
+
+@Schema({ timestamps: true })
+export class Delivery {
+  @Prop({ type: Types.ObjectId, required: true, index: true })
+  tenantId: Types.ObjectId;
+
+  @Prop({ type: Types.ObjectId, required: true, index: true })
+  branchId: Types.ObjectId;
+
+  @Prop({ required: true, trim: true })
+  gatePassNo: string;
+
+  @Prop({ required: true, trim: true })
+  customer: string;
+
+  @Prop() destination?: string;
+  @Prop() vehicle?: string;
+  @Prop() driver?: string;
+
+  @Prop({ type: [DeliveryItem], required: true })
+  items: DeliveryItem[];
+
+  @Prop() notes?: string;
+
+  @Prop({ type: Types.ObjectId, required: true })
+  recordedBy: Types.ObjectId;
+}
+
+export const DeliverySchema = SchemaFactory.createForClass(Delivery);
+DeliverySchema.index({ tenantId: 1, branchId: 1, createdAt: -1 });

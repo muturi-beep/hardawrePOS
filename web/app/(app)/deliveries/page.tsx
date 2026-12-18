@@ -1,26 +1,27 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { api } from "@/lib/api";
 import { useProducts } from "@/components/ProductsProvider";
 import { useBranch } from "@/components/BranchProvider";
+import { useAuth } from "@/components/AuthProvider";
 
 type DeliveryItem = { productId: string; qty: number };
 type Delivery = {
   _id: string;
   gatePassNo: string;
   customer: string;
-  destination: string;
-  vehicle: string;
-  driver: string;
+  destination?: string;
+  vehicle?: string;
+  driver?: string;
   branchId: string;
   items: DeliveryItem[];
   notes?: string;
-  createdAt: string; // ISO
+  recordedBy?: string;
+  createdAt: string;
 };
 
-const STORAGE_KEY = "hwpos_deliveries";
 const sel = "mt-1 h-11 w-full rounded-md border border-slate-300 px-3";
 
-// <input type="datetime-local"> wants "YYYY-MM-DDTHH:mm" in LOCAL time
 function toLocalInput(d: Date) {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -29,9 +30,18 @@ function toLocalInput(d: Date) {
 export default function Deliveries() {
   const { products } = useProducts();
   const { branches } = useBranch();
+  const { user } = useAuth();
+
+  const isOwner = user?.role === "owner_manager";
+  const myBranchId = user?.branchIds?.[0] || "";
+  const branchOptions = isOwner
+    ? branches
+    : branches.filter((b) => myBranchId && b._id === myBranchId);
 
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
-  const [err, setErr] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
 
   const [gatePassNo, setGatePassNo] = useState("");
   const [customer, setCustomer] = useState("");
@@ -43,25 +53,35 @@ export default function Deliveries() {
   const [when, setWhen] = useState(() => toLocalInput(new Date()));
   const [items, setItems] = useState<DeliveryItem[]>([{ productId: "", qty: 1 }]);
 
-  useEffect(() => {
+  const load = useCallback(async () => {
+    setLoading(true);
     try {
-      const s = localStorage.getItem(STORAGE_KEY);
-      if (s) setDeliveries(JSON.parse(s));
-    } catch {}
+      const d = await api<Delivery[]>("/deliveries");
+      setDeliveries(Array.isArray(d) ? d : []);
+    } catch (e: any) {
+      setErr(e.message);
+    }
+    setLoading(false);
   }, []);
 
-  const persist = (d: Delivery[]) => {
-    setDeliveries(d);
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(d)); } catch {}
-  };
+  useEffect(() => { load(); }, [load]);
 
-  const effBid = bid || branches[0]?._id || "";
+  // Pre-fill branch for non-owners (they can't pick another anyway)
+  useEffect(() => {
+    if (!isOwner && myBranchId && bid !== myBranchId) setBid(myBranchId);
+  }, [isOwner, myBranchId, bid]);
 
-  const submit = (e: React.FormEvent) => {
+  const effBid = isOwner ? (bid || branchOptions[0]?._id || "") : (myBranchId || "");
+
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setErr(null);
+    setErr("");
     if (!gatePassNo.trim() || !customer.trim()) {
       setErr("Gate pass number and customer are required.");
+      return;
+    }
+    if (!effBid) {
+      setErr(isOwner ? "Pick a branch." : "Your account has no branch assigned.");
       return;
     }
     const cleaned = items.filter((it) => it.productId && it.qty > 0);
@@ -69,25 +89,35 @@ export default function Deliveries() {
       setErr("Add at least one item with a quantity.");
       return;
     }
-    const createdAt = when ? new Date(when).toISOString() : new Date().toISOString();
-    const d: Delivery = {
-      _id: `dl-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      gatePassNo: gatePassNo.trim(),
-      customer: customer.trim(),
-      destination: destination.trim(),
-      vehicle: vehicle.trim(),
-      driver: driver.trim(),
-      branchId: effBid,
-      items: cleaned,
-      notes: notes.trim() || undefined,
-      createdAt,
-    };
-    persist([d, ...deliveries]);
-    // reset
-    setGatePassNo(""); setCustomer(""); setDestination("");
-    setVehicle(""); setDriver(""); setNotes("");
-    setItems([{ productId: "", qty: 1 }]);
-    setWhen(toLocalInput(new Date()));
+
+    setBusy(true);
+    try {
+      await api("/deliveries", {
+        method: "POST",
+        body: {
+          branchId: effBid,
+          gatePassNo: gatePassNo.trim(),
+          customer: customer.trim(),
+          destination: destination.trim() || undefined,
+          vehicle: vehicle.trim() || undefined,
+          driver: driver.trim() || undefined,
+          notes: notes.trim() || undefined,
+          items: cleaned.map((it) => ({ productId: it.productId, qty: it.qty })),
+        },
+      });
+      setGatePassNo("");
+      setCustomer("");
+      setDestination("");
+      setVehicle("");
+      setDriver("");
+      setNotes("");
+      setItems([{ productId: "", qty: 1 }]);
+      setWhen(toLocalInput(new Date()));
+      await load();
+    } catch (e: any) {
+      setErr(e.message);
+    }
+    setBusy(false);
   };
 
   const productName = (id: string) => products.find((p) => p._id === id)?.name ?? id.slice(-6);
@@ -126,10 +156,13 @@ export default function Deliveries() {
           placeholder="Driver name" className={sel} />
       </label>
       <label className="text-sm font-medium sm:col-span-3">Origin branch
-        <select className={sel} value={effBid} onChange={(e) => setBid(e.target.value)}>
-          {branches.length === 0 && <option value="">No branches yet</option>}
-          {branches.map((b) => <option key={b._id} value={b._id}>{b.name}</option>)}
+        <select className={sel} value={effBid} onChange={(e) => setBid(e.target.value)} disabled={!isOwner}>
+          {branchOptions.length === 0 && <option value="">No branches available</option>}
+          {branchOptions.map((b) => <option key={b._id} value={b._id}>{b.name}</option>)}
         </select>
+        {!isOwner && <span className="mt-1 block text-xs font-normal text-slate-500">
+          Locked to your assigned branch.
+        </span>}
       </label>
 
       <div className="sm:col-span-5">
@@ -161,14 +194,18 @@ export default function Deliveries() {
       </label>
 
       <div className="flex items-center gap-3 sm:col-span-5">
-        <button className="btn bg-amber text-ink hover:brightness-95">Log delivery</button>
+        <button disabled={busy} className="btn bg-amber text-ink hover:brightness-95 disabled:opacity-60">
+          {busy ? "Saving…" : "Log delivery"}
+        </button>
         {err && <span className="font-medium text-red-600">{err}</span>}
       </div>
     </form>
 
     <div className="rounded-lg bg-white p-5">
       <h2 className="mb-2 font-display text-2xl font-bold">Deliveries &amp; gate pass</h2>
-      {deliveries.length === 0 ? (
+      {loading ? (
+        <p className="text-slate-400">Loading…</p>
+      ) : deliveries.length === 0 ? (
         <p className="text-slate-400">Nothing logged yet.</p>
       ) : (
         <ul className="divide-y divide-slate-100">

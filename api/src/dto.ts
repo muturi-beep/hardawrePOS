@@ -134,3 +134,20 @@ export class CreateCustomerPaymentDto {
   @IsNumber() @Min(0.01) amount: number;
   @IsOptional() @IsString() @MaxLength(200) note?: string;
 }
+
+// ===== Deliveries =====
+export class DeliveryItemDto {
+  @IsMongoId() productId: string;
+  @IsNumber() @Min(0.5) qty: number;
+}
+
+export class CreateDeliveryDto {
+  @IsMongoId() branchId: string;
+  @IsString() @IsNotEmpty() @MaxLength(60) gatePassNo: string;
+  @IsString() @IsNotEmpty() @MaxLength(200) customer: string;
+  @IsOptional() @IsString() @MaxLength(200) destination?: string;
+  @IsOptional() @IsString() @MaxLength(60) vehicle?: string;
+  @IsOptional() @IsString() @MaxLength(120) driver?: string;
+  @IsOptional() @IsString() @MaxLength(500) notes?: string;
+  @IsArray() @ArrayMinSize(1) @ValidateNested({ each: true }) @Type(() => DeliveryItemDto) items: DeliveryItemDto[];
+}
