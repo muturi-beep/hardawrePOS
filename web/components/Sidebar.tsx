@@ -2,8 +2,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  LayoutDashboard, ShoppingCart, Receipt, Boxes, ArrowLeftRight, Users,
-  Truck, PackageX, FileText, Settings, Hammer,
+  LayoutDashboard, ShoppingCart, Receipt, FileText, Boxes, ArrowLeftRight,
+  Users, Truck, PackageX, CreditCard, Settings, Hammer,
 } from "lucide-react";
 import { useAuth } from "./AuthProvider";
 import { access, roleLabel } from "@/lib/access";
@@ -18,6 +18,7 @@ const nav = [
   ["Contractors & Credit", "/customers", Users],
   ["Deliveries / Gate Pass", "/deliveries", Truck],
   ["Damage & Yard Loss", "/losses", PackageX],
+  ["Subscription", "/subscription", CreditCard],
   ["Branches & Staff", "/settings", Settings],
 ] as const;
 

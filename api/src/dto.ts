@@ -151,3 +151,14 @@ export class CreateDeliveryDto {
   @IsOptional() @IsString() @MaxLength(500) notes?: string;
   @IsArray() @ArrayMinSize(1) @ValidateNested({ each: true }) @Type(() => DeliveryItemDto) items: DeliveryItemDto[];
 }
+
+// ===== Subscription =====
+export class ConfirmPaymentDto {
+  @IsNumber() @Min(1) amount: number;
+  @IsOptional() @IsString() @MaxLength(200) note?: string;
+}
+
+// ===== Product import =====
+export class ImportProductsDto {
+  @IsArray() @ArrayMinSize(1) products: any[];
+}

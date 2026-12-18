@@ -5,9 +5,13 @@ export const roleLabel: Record<Role, string> = {
   stock_manager: "Stock Manager",
 };
 export const access: Record<Role, string[]> = {
-  owner_manager: ["/dashboard","/pos","/sales","/inventory","/transfers","/customers","/deliveries","/losses","/reports","/settings"],
-  cashier: ["/pos","/sales","/inventory"],
-  stock_manager: ["/inventory","/transfers","/deliveries","/losses"],
+  owner_manager: [
+    "/dashboard", "/pos", "/sales", "/reports",
+    "/inventory", "/transfers", "/customers",
+    "/deliveries", "/losses", "/subscription", "/settings",
+  ],
+  cashier: ["/pos", "/sales", "/inventory"],
+  stock_manager: ["/inventory", "/transfers", "/deliveries", "/losses"],
 };
 export const home: Record<Role, string> = {
   owner_manager: "/dashboard",

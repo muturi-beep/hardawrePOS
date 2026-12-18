@@ -6,6 +6,7 @@ import { kes } from "@/lib/mock";
 import { api } from "@/lib/api";
 import { useProducts } from "@/components/ProductsProvider";
 import { useBranch } from "@/components/BranchProvider";
+import { useSubscription } from "@/components/SubscriptionProvider";
 
 type Line = { p: Product; uom: number; qty: number; disc: number };
 type Customer = {
@@ -21,6 +22,7 @@ type Customer = {
 export default function POS() {
   const { products, reload: reloadProducts } = useProducts();
   const { branch, branches } = useBranch();
+  const { canWrite } = useSubscription();
 
   const [cat, setCat] = useState("All");
   const [q, setQ] = useState("");
@@ -36,9 +38,8 @@ export default function POS() {
   const search = useRef<HTMLInputElement>(null);
   const customer = useRef<HTMLSelectElement>(null);
 
-  const canSell = branch !== "all" && branches.length > 0;
+  const canSell = branch !== "all" && branches.length > 0 && canWrite;
 
-  // Load customers on mount + refresh after sales
   const loadCustomers = () => {
     api<Customer[]>("/customers")
       .then((c) => setCustomers(Array.isArray(c) ? c.filter((x) => x.active !== false) : []))
@@ -99,7 +100,7 @@ export default function POS() {
         },
       });
       await reloadProducts();
-      loadCustomers();               // balances may have changed
+      loadCustomers();
       setCart([]);
       setPay({ cash: 0, mobile: 0, card: 0, credit: 0 });
       setCustomerId("");
@@ -124,7 +125,6 @@ export default function POS() {
   });
 
   return <div className="grid h-[calc(100vh-7.5rem)] gap-5 lg:grid-cols-5">
-    {/* LEFT: search + categories + product tiles */}
     <section className="flex min-h-0 flex-col lg:col-span-3">
       <div className="relative">
         <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -140,10 +140,14 @@ export default function POS() {
       </div>
 
       {!canSell && (
-        <p className="mb-3 rounded-md bg-amber/15 px-3 py-2 text-sm font-medium text-amber-dark">
-          {branches.length === 0
-            ? "No branches yet. Create one in Settings → Branches & Staff before selling."
-            : "Pick a specific branch in the top bar before completing a sale."}
+        <p className={`mb-3 rounded-md px-3 py-2 text-sm font-medium ${
+          !canWrite ? "bg-red-100 text-red-700" : "bg-amber/15 text-amber-dark"
+        }`}>
+          {!canWrite
+            ? "Subscription expired — sales are disabled. Ask the owner to renew."
+            : branches.length === 0
+              ? "No branches yet. Create one in Settings → Branches & Staff before selling."
+              : "Pick a specific branch in the top bar before completing a sale."}
         </p>
       )}
 
@@ -152,7 +156,7 @@ export default function POS() {
           const stock = stockOf(p);
           const out = stock === 0;
           const low = stock <= p.minStock;
-          return <button key={p._id} disabled={out} onClick={() => add(p)}
+          return <button key={p._id} disabled={out || !canWrite} onClick={() => add(p)}
             className="rounded-lg border border-slate-200 bg-white p-4 text-left transition hover:border-amber active:scale-[.98] disabled:opacity-50">
             <div className="font-semibold leading-snug">{p.name}</div>
             <div className="mt-2 font-display text-2xl font-bold">
@@ -171,7 +175,6 @@ export default function POS() {
       </div>
     </section>
 
-    {/* RIGHT: cart */}
     <section className="flex min-h-0 flex-col rounded-lg bg-white lg:col-span-2">
       <div className="flex gap-2 border-b border-slate-200 p-3">
         {(["quick", "contractor"] as const).map((m) =>
@@ -181,7 +184,6 @@ export default function POS() {
           </button>)}
       </div>
 
-      {/* Customer picker */}
       <div className="m-3 mb-0">
         <div className="mb-1 flex items-center justify-between">
           <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -266,7 +268,6 @@ export default function POS() {
       </div>
     </section>
 
-    {/* Payment modal */}
     {paying && <div className="fixed inset-0 z-20 grid place-items-center bg-ink/60 p-4" onClick={() => setPaying(false)}>
       <div className="w-full max-w-md rounded-lg bg-white p-6" onClick={(e) => e.stopPropagation()}>
         <div className="flex justify-between">

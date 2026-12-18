@@ -2,9 +2,32 @@ import {Prop,Schema,SchemaFactory} from "@nestjs/mongoose";
 import {Types} from "mongoose";
 import {Role} from "./common";
 
+@Schema({ _id: false })
+class Subscription {
+  @Prop({ required: true })
+  trialEndsAt: Date;
+
+  @Prop({ type: Date, default: null })
+  paidThrough: Date | null;
+
+  @Prop({ type: Date, default: null })
+  lastPaymentAt: Date | null;
+
+  @Prop({ default: 0 })
+  lastPaymentAmount: number;
+
+  @Prop({ default: "" })
+  lastPaymentNote: string;
+
+  @Prop({ default: false })
+  enterpriseApproved: boolean;
+}
+export const SubscriptionSchema = SchemaFactory.createForClass(Subscription);
+
 @Schema({timestamps:true}) export class Tenant{
   @Prop({required:true}) name:string;
   @Prop({required:true,unique:true}) code:string;
+  @Prop({ type: SubscriptionSchema }) subscription?: Subscription; 
 }
 @Schema({timestamps:true}) export class Branch{
   @Prop({type:Types.ObjectId,required:true,index:true}) tenantId:Types.ObjectId; // tenant isolation
@@ -22,6 +45,9 @@ import {Role} from "./common";
   @Prop({type:[Types.ObjectId],default:[]}) branchIds:Types.ObjectId[]; // empty for owner = all branches
   @Prop({default:true}) active:boolean;
 }
+
+
+
 export const TenantSchema=SchemaFactory.createForClass(Tenant);
 export const BranchSchema=SchemaFactory.createForClass(Branch);
 export const UserSchema=SchemaFactory.createForClass(User);

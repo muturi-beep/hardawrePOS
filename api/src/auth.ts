@@ -13,7 +13,18 @@ import {LoginDto,RegisterDto} from "./dto";
 
   async register(d:RegisterDto){
     if(await this.users.exists({email:d.email.toLowerCase()}))throw new ConflictException("Email already registered.");
-    const tenant=await this.tenants.create({name:d.businessName,code:Math.random().toString(36).slice(2,8).toUpperCase()});
+    const now = new Date();
+const tenant = await this.tenants.create({
+  name: d.businessName,
+  code: Math.random().toString(36).slice(2, 8).toUpperCase(),
+  subscription: {
+    trialEndsAt: new Date(now.getTime() + 30 * 86400000),
+    paidThrough: null,
+    lastPaymentAt: null,
+    lastPaymentAmount: 0,
+    lastPaymentNote: "",
+  },
+});
     const user=await this.users.create({tenantId:tenant._id,name:d.name,email:d.email,passwordHash:await bcrypt.hash(d.password,10),role:Role.OwnerManager});
     return this.sign(user,tenant.name);
   }

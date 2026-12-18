@@ -17,15 +17,19 @@ export async function api<T>(
   });
   const data = await res.json().catch(() => null);
 
-  // Only force-logout when a real token was sent AND it was rejected.
-  // If no token was in storage, the caller is pre-auth (login page, provider
-  // mounted outside the guard) — let the error bubble up, don't redirect.
+  // 401 on authenticated endpoints with a token → force logout
   if (res.status === 401 && !path.startsWith("/auth/") && token) {
     try {
       localStorage.removeItem("hwpos_token");
       localStorage.removeItem("hwpos_user");
     } catch {}
     window.location.href = "/login";
+  }
+
+  // 402 → tenant is past_due. Tell the SubscriptionProvider to refresh immediately
+  // (so the banner appears on any write attempt even if polling hasn't run yet).
+  if (res.status === 402) {
+    try { window.dispatchEvent(new Event("subscription-expired")); } catch {}
   }
 
   if (!res.ok) {

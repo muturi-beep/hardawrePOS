@@ -1,6 +1,6 @@
 "use client";
-import { useState } from "react";
-import { Pencil } from "lucide-react";
+import { useRef, useState } from "react";
+import { Pencil, Upload, Download } from "lucide-react";
 import { api } from "@/lib/api";
 import { useProducts } from "@/components/ProductsProvider";
 import { useBranch } from "@/components/BranchProvider";
@@ -20,6 +20,9 @@ export default function Inventory() {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [addingProduct, setAddingProduct] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [importBusy, setImportBusy] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const openEdit = (t: EditTarget) => {
     setEditing(t);
@@ -43,6 +46,59 @@ export default function Inventory() {
     setBusy(false);
   };
 
+  const exportProducts = async () => {
+    try {
+      const data = await api<{ products: any[] }>("/products/export");
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `products-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setMsg(`Exported ${data.products.length} product${data.products.length === 1 ? "" : "s"}`);
+      setTimeout(() => setMsg(""), 4000);
+    } catch (e: any) {
+      setMsg(`Export failed: ${e.message}`);
+      setTimeout(() => setMsg(""), 5000);
+    }
+  };
+
+  const importProducts = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImportBusy(true);
+    setMsg("");
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const products = Array.isArray(parsed) ? parsed : parsed.products;
+      if (!Array.isArray(products) || products.length === 0) {
+        throw new Error("No products found in the file");
+      }
+      const res = await api<{ created: number; skipped: number; stockApplied: number; errors: { sku: string; error: string }[] }>(
+        "/products/import",
+        { method: "POST", body: { products } },
+      );
+      await reload();
+      const parts = [`${res.created} created`];
+      if (res.skipped) parts.push(`${res.skipped} skipped (SKU exists)`);
+      if (res.stockApplied) parts.push(`${res.stockApplied} with stock applied`);
+      if (res.errors?.length) {
+        parts.push(`${res.errors.length} error${res.errors.length === 1 ? "" : "s"} (first: ${res.errors[0].sku} — ${res.errors[0].error})`);
+      }
+      setMsg(parts.join(" · "));
+      setTimeout(() => setMsg(""), 8000);
+    } catch (e: any) {
+      setMsg(`Import failed: ${e.message}`);
+      setTimeout(() => setMsg(""), 5000);
+    }
+    setImportBusy(false);
+    e.target.value = ""; // allow re-selecting the same file
+  };
+
   if (!loaded) return <div className="p-8 text-center text-slate-500">Loading…</div>;
 
   return <div className="mx-auto max-w-6xl space-y-5">
@@ -52,16 +108,45 @@ export default function Inventory() {
         <p className="text-slate-500">Live stock at every branch, side by side.</p>
       </div>
       {isOwner && (
-        <button
-          onClick={() => setAddingProduct(!addingProduct)}
-          className="btn bg-amber text-ink hover:brightness-95"
-        >
-          {addingProduct ? "Cancel" : "+ Add product"}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={() => setAddingProduct(!addingProduct)}
+            className="btn bg-amber text-ink hover:brightness-95"
+          >
+            {addingProduct ? "Cancel" : "+ Add product"}
+          </button>
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            disabled={importBusy}
+            className="btn bg-slate-100 hover:bg-slate-200 disabled:opacity-60"
+            title="Import products from a JSON file exported earlier"
+          >
+            <Upload size={16} /> {importBusy ? "Importing…" : "Import"}
+          </button>
+          <button
+            onClick={exportProducts}
+            className="btn bg-slate-100 hover:bg-slate-200"
+            title="Download all products as a JSON file"
+          >
+            <Download size={16} /> Export
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json"
+            onChange={importProducts}
+            className="hidden"
+          />
+        </div>
       )}
     </div>
 
-    {/* Add product form — owner only */}
+    {msg && (
+      <p className="rounded-md bg-emerald/15 px-4 py-2 text-sm font-medium text-emerald-dark">
+        {msg}
+      </p>
+    )}
+
     {isOwner && addingProduct && (
       <section className="rounded-lg bg-white p-5">
         <h2 className="mb-1 font-display text-2xl font-bold">New product</h2>
@@ -82,7 +167,7 @@ export default function Inventory() {
     ) : products.length === 0 ? (
       <div className="rounded-lg bg-white p-10 text-center text-slate-500">
         {isOwner
-          ? "No products yet. Click + Add product to create your first one."
+          ? "No products yet. Click + Add product to create your first one, or Import a saved JSON file."
           : "No products yet. Ask your owner to add products."}
       </div>
     ) : (
@@ -151,7 +236,6 @@ export default function Inventory() {
       {isOwner && " Click the pencil next to any number to adjust it."}
     </p>
 
-    {/* ADJUST STOCK modal — owner only */}
     {editing && (
       <div className="fixed inset-0 z-20 grid place-items-center bg-ink/60 p-4" onClick={() => setEditing(null)}>
         <form onSubmit={save} className="w-full max-w-sm space-y-3 rounded-lg bg-white p-6" onClick={(e) => e.stopPropagation()}>
