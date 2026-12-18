@@ -3,8 +3,6 @@ import { useMemo, useState } from "react";
 import { useProducts } from "@/components/ProductsProvider";
 import { useBranch } from "@/components/BranchProvider";
 import { useStock } from "@/components/StockProvider";
-import { useAuth } from "@/components/AuthProvider";
-import AddProductForm from "@/components/AddProductForm";
 
 const next: Record<string, string> = {
   pending: "Mark in transit",
@@ -22,10 +20,7 @@ export default function Transfers() {
   const { products } = useProducts();
   const { branches } = useBranch();
   const { transfers, request, advance } = useStock();
-  const { user } = useAuth();
-  const canAddProduct = user?.role === "owner_manager";
 
-  const [addingProduct, setAddingProduct] = useState(false);
   const [pid, setPid] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -53,31 +48,10 @@ export default function Transfers() {
   };
 
   return <div className="mx-auto max-w-5xl space-y-6">
-    <div className="flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <h1 className="font-display text-4xl font-bold">Stock transfers</h1>
-        <p className="text-slate-500">Ask another branch for stock and follow it until it arrives.</p>
-      </div>
-      {canAddProduct && (
-        <button
-          onClick={() => setAddingProduct(!addingProduct)}
-          className="btn bg-amber text-ink hover:brightness-95"
-        >
-          {addingProduct ? "Cancel" : "+ Add product"}
-        </button>
-      )}
+    <div>
+      <h1 className="font-display text-4xl font-bold">Stock transfers</h1>
+      <p className="text-slate-500">Ask another branch for stock and follow it until it arrives.</p>
     </div>
-
-    {canAddProduct && addingProduct && <section className="rounded-lg bg-white p-5">
-      <h2 className="mb-1 font-display text-2xl font-bold">New product</h2>
-      <p className="mb-3 text-sm text-slate-500">
-        The new product appears in the transfer dropdown immediately.
-      </p>
-      <AddProductForm
-        onDone={() => setAddingProduct(false)}
-        onCancel={() => setAddingProduct(false)}
-      />
-    </section>}
 
     {branches.length < 2 ? (
       <div className="rounded-lg bg-white p-10 text-center text-slate-500">

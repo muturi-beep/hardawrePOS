@@ -1,11 +1,11 @@
 "use client";
 import { useState } from "react";
-import Link from "next/link";
 import { Pencil } from "lucide-react";
 import { api } from "@/lib/api";
 import { useProducts } from "@/components/ProductsProvider";
 import { useBranch } from "@/components/BranchProvider";
 import { useAuth } from "@/components/AuthProvider";
+import AddProductForm from "@/components/AddProductForm";
 
 type EditTarget = { productId: string; branchId: string; name: string; branchName: string; current: number };
 
@@ -19,6 +19,7 @@ export default function Inventory() {
   const [value, setValue] = useState(0);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [addingProduct, setAddingProduct] = useState(false);
 
   const openEdit = (t: EditTarget) => {
     setEditing(t);
@@ -50,8 +51,29 @@ export default function Inventory() {
         <h1 className="font-display text-4xl font-bold">Inventory</h1>
         <p className="text-slate-500">Live stock at every branch, side by side.</p>
       </div>
-      <Link href="/transfers" className="btn bg-amber text-ink hover:brightness-95">Transfer stock</Link>
+      {isOwner && (
+        <button
+          onClick={() => setAddingProduct(!addingProduct)}
+          className="btn bg-amber text-ink hover:brightness-95"
+        >
+          {addingProduct ? "Cancel" : "+ Add product"}
+        </button>
+      )}
     </div>
+
+    {/* Add product form — owner only */}
+    {isOwner && addingProduct && (
+      <section className="rounded-lg bg-white p-5">
+        <h2 className="mb-1 font-display text-2xl font-bold">New product</h2>
+        <p className="mb-3 text-sm text-slate-500">
+          The new product appears in the inventory table below immediately.
+        </p>
+        <AddProductForm
+          onDone={() => setAddingProduct(false)}
+          onCancel={() => setAddingProduct(false)}
+        />
+      </section>
+    )}
 
     {branches.length === 0 ? (
       <div className="rounded-lg bg-white p-10 text-center text-slate-500">
@@ -59,7 +81,9 @@ export default function Inventory() {
       </div>
     ) : products.length === 0 ? (
       <div className="rounded-lg bg-white p-10 text-center text-slate-500">
-        No products yet. Add products in Settings → Products.
+        {isOwner
+          ? "No products yet. Click + Add product to create your first one."
+          : "No products yet. Ask your owner to add products."}
       </div>
     ) : (
       <div className="overflow-x-auto rounded-lg bg-white">
