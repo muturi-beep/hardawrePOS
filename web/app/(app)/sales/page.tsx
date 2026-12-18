@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import { X, Printer } from "lucide-react";
 import { api } from "@/lib/api";
 import { useBranch } from "@/components/BranchProvider";
 import { useAuth } from "@/components/AuthProvider";
@@ -33,6 +34,7 @@ export default function Sales() {
   const [err, setErr] = useState("");
   const [range, setRange] = useState<"today" | "all">("today");
   const [onlyMine, setOnlyMine] = useState(false);
+  const [receipt, setReceipt] = useState<Sale | null>(null);
 
   useEffect(() => {
     setLoading(true);
@@ -71,6 +73,16 @@ export default function Sales() {
     if (p.credit) parts.push(`Credit ${kes(p.credit)}`);
     return parts.join(" · ") || "—";
   };
+
+  // Escape closes the receipt modal
+  useEffect(() => {
+    if (!receipt) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setReceipt(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [receipt]);
+
+  const receiptBranch = receipt ? branches.find((b) => b._id === receipt.branchId) : null;
 
   return <div className="mx-auto max-w-6xl space-y-5">
     <div>
@@ -124,6 +136,7 @@ export default function Sales() {
               <th className="text-right">Total</th>
               <th>Payment</th>
               {isOwner && branch === "all" && <th>Branch</th>}
+              <th />
             </tr>
           </thead>
           <tbody>
@@ -148,10 +161,158 @@ export default function Sales() {
                 <td className="text-right font-display text-xl font-bold">{kes(s.total)}</td>
                 <td className="text-xs text-slate-600">{payBreakdown(s)}</td>
                 {isOwner && branch === "all" && <td className="text-sm">{branchName(s.branchId)}</td>}
+                <td className="p-3 text-right">
+                  <button
+                    onClick={() => setReceipt(s)}
+                    className="btn bg-slate-100 py-1.5 text-xs"
+                    title="Open receipt"
+                  >
+                    Receipt
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
+      </div>
+    )}
+
+    {/* RECEIPT MODAL */}
+    {receipt && (
+      <div
+        className="fixed inset-0 z-30 grid place-items-center bg-ink/60 p-4"
+        onClick={() => setReceipt(null)}
+      >
+        <div
+          className="print-area max-h-[90vh] w-full max-w-md overflow-y-auto rounded-lg bg-white p-6"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* Header */}
+          <div className="text-center">
+            <h2 className="font-display text-2xl font-bold">{user?.business || "Hardware POS"}</h2>
+            <p className="text-sm text-slate-500">{receiptBranch?.name || branchName(receipt.branchId)}</p>
+            {receiptBranch && (receiptBranch.location || receiptBranch.phone) && (
+              <p className="text-xs text-slate-500">
+                {[receiptBranch.location, receiptBranch.phone].filter(Boolean).join(" · ")}
+              </p>
+            )}
+          </div>
+
+          {/* Meta */}
+          <div className="mt-3 space-y-0.5 border-t border-dashed border-slate-300 pt-3 text-sm">
+            <div className="flex justify-between">
+              <span className="text-slate-500">Receipt</span>
+              <b className="font-mono">{receipt._id.slice(-6).toUpperCase()}</b>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Date</span>
+              <span>{new Date(receipt.createdAt).toLocaleString()}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Cashier</span>
+              <span>{receipt.cashierName}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Customer</span>
+              <span>{receipt.customerName || "Walk-in"}</span>
+            </div>
+          </div>
+
+          {/* Items */}
+          <table className="mt-3 w-full text-left text-sm">
+            <thead>
+              <tr className="border-b border-slate-300 text-xs uppercase tracking-wide text-slate-500">
+                <th className="py-1.5">Item</th>
+                <th className="text-right">Qty</th>
+                <th className="text-right">Price</th>
+                <th className="text-right">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              {receipt.items.map((it, i) => (
+                <tr key={i} className="border-b border-slate-100 align-top">
+                  <td className="py-1.5">
+                    <div>{it.name}</div>
+                    <div className="text-[10px] text-slate-400">{it.sku}</div>
+                  </td>
+                  <td className="whitespace-nowrap text-right">
+                    {it.qty} <span className="text-xs text-slate-500">{it.uom}</span>
+                  </td>
+                  <td className="whitespace-nowrap text-right text-xs text-slate-600">
+                    {it.unitPrice.toLocaleString()}
+                  </td>
+                  <td className="whitespace-nowrap text-right font-semibold">
+                    {it.lineTotal.toLocaleString()}
+                    {it.disc > 0 && (
+                      <div className="text-[10px] font-normal text-emerald-dark">−{it.disc}%</div>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          {/* Total */}
+          <div className="mt-2 flex items-end justify-between border-t-2 border-ink pt-2">
+            <span className="font-display text-lg font-bold">TOTAL</span>
+            <span className="font-display text-3xl font-bold">{kes(receipt.total)}</span>
+          </div>
+
+          {/* Payments */}
+          <div className="mt-3 space-y-0.5 border-t border-dashed border-slate-300 pt-3 text-sm">
+            {(receipt.payments?.cash || 0) > 0 && (
+              <div className="flex justify-between">
+                <span className="text-slate-500">Cash</span>
+                <span>{kes(receipt.payments.cash!)}</span>
+              </div>
+            )}
+            {(receipt.payments?.mobile || 0) > 0 && (
+              <div className="flex justify-between">
+                <span className="text-slate-500">Mobile money</span>
+                <span>{kes(receipt.payments.mobile!)}</span>
+              </div>
+            )}
+            {(receipt.payments?.card || 0) > 0 && (
+              <div className="flex justify-between">
+                <span className="text-slate-500">Card</span>
+                <span>{kes(receipt.payments.card!)}</span>
+              </div>
+            )}
+            {(receipt.payments?.credit || 0) > 0 && (
+              <div className="flex justify-between">
+                <span className="text-slate-500">Credit</span>
+                <span>{kes(receipt.payments.credit!)}</span>
+              </div>
+            )}
+            {receipt.change > 0 && (
+              <div className="flex justify-between border-t border-slate-100 pt-1 text-slate-600">
+                <span>Change given</span>
+                <span>{kes(receipt.change)}</span>
+              </div>
+            )}
+          </div>
+
+          {/* Footer */}
+          <p className="mt-4 text-center text-xs text-slate-400">
+            Thank you for your business!
+          </p>
+
+          {/* Actions (hidden in print) */}
+          <div className="no-print mt-5 flex gap-2">
+            <button
+              onClick={() => window.print()}
+              className="btn flex-1 bg-amber text-ink hover:brightness-95"
+            >
+              <Printer size={16} /> Print receipt
+            </button>
+            <button
+              onClick={() => setReceipt(null)}
+              className="btn flex-1 bg-slate-100"
+            >
+              <X size={16} /> Close
+            </button>
+          </div>
+        </div>
       </div>
     )}
   </div>;
