@@ -1,4 +1,23 @@
-const BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api";
+function resolveBase(): string {
+  const env = process.env.NEXT_PUBLIC_API_URL;
+  const isLocalDev = typeof window !== "undefined" && window.location.hostname === "localhost";
+
+  // On a deployed host, ignore any localhost env value — Services shares one origin.
+  if (env && /^https?:\/\/(localhost|127\.0\.0\.1)\b/i.test(env) && !isLocalDev) {
+    return "/api";
+  }
+  if (env && /^https?:\/\//i.test(env)) return env;
+  if (env && env.startsWith("/")) return env;
+  if (!isLocalDev) return "/api";
+  return "http://localhost:4000/api";
+}
+
+const BASE = resolveBase();
+
+// TEMP diagnostic — remove after deploy is verified
+if (typeof window !== "undefined") {
+  console.log("[api] env:", process.env.NEXT_PUBLIC_API_URL, "| BASE:", BASE, "| host:", window.location.hostname);
+}
 
 export async function api<T>(
   path: string,
