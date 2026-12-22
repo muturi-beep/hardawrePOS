@@ -47,7 +47,7 @@ export default function POS() {
   };
   useEffect(() => { loadCustomers(); }, []);
 
-  const customerRecord = customerId ? customers.find((c) => c._id === customerId) : null;
+  const customerRecord: Customer | null = customerId ? (customers.find((c) => c._id === customerId) ?? null) : null;
 
   const stockOf = (p: Product) => branch === "all"
     ? Object.values(p.stockByBranch).reduce((s, n) => s + n, 0)
